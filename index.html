@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>汉字识字通 V4.5 - 词库记忆版</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.5/dist/hanzi-writer.min.js"></script>
+    <script src="https://unpkg.com/pinyin-pro"></script>
+    <style>
+        :root { 
+            --primary: #4a90e2; 
+            --bg: #f8f9fa; 
+            --char-black: #000000; 
+            --success: #2ecc71;
+            --danger: #e74c3c; 
+            --warning: #f1c40f;
+        }
+        /* 防止 iOS 橡皮筋回弹效果干扰 */
+        body, html { margin: 0; padding: 0; height: 100%; font-family: 'PingFang SC', sans-serif; background: var(--bg); overflow: hidden; position: fixed; width: 100%;}
+        
+        .page { display: none; width: 100%; height: 100%; padding: 20px; box-sizing: border-box; text-align: center; position: absolute; top: 0; left: 0; flex-direction: column; align-items: center; justify-content: center; }
+        .active { display: flex; animation: fadeIn 0.2s; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        .btn { padding: 12px 25px; cursor: pointer; border: none; border-radius: 8px; background: var(--primary); color: white; font-size: 16px; margin: 10px; transition: 0.2s; }
+        .btn:disabled { background: #ccc; cursor: not-allowed; }
+        .btn-secondary { background: #6c757d; }
+        .btn-warning { background: var(--warning); color: #333; font-weight: bold; }
+        .btn-danger { background: var(--danger); }
+
+        /* 词库列表样式 */
+        .bank-container { margin-top: 30px; width: 90%; max-width: 500px; background: white; border-radius: 15px; padding: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); max-height: 40vh; overflow-y: auto;}
+        .bank-item { display: flex; justify-content: space-between; align-items: center; padding: 15px; border-bottom: 1px solid #eee; transition: 0.2s; cursor: pointer; border-radius: 8px;}
+        .bank-item:hover { background: #f1f8ff; }
+        .bank-info { display: flex; flex-direction: column; align-items: flex-start; }
+        .bank-name { font-size: 18px; font-weight: bold; color: #333;}
+        .bank-count { font-size: 14px; color: #888; margin-top: 5px;}
+        .delete-btn { background: none; border: none; color: #ccc; font-size: 20px; cursor: pointer; padding: 5px 10px; }
+        .delete-btn:hover { color: var(--danger); }
+
+        /* 闪卡样式 */
+        #page-flashcard { padding: 0; background: white; }
+        .card-container { perspective: 1500px; width: 100%; height: 100%; position: absolute; }
+        .card { width: 100%; height: 100%; position: relative; transition: transform 0.6s; transform-style: preserve-3d; }
+        .card.is-flipped { transform: rotateY(180deg); }
+        .card-face { position: absolute; width: 100%; height: 100%; backface-visibility: hidden; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+        .card-front { justify-content: center; background: #fff; cursor: pointer; }
+        
+        .front-pinyin-display { 
+            font-size: 40px; 
+            color: var(--danger); 
+            height: 55px; 
+            margin-bottom: 20px; 
+            font-weight: bold;
+            visibility: hidden; 
+        }
+
+        #hanzi-target { 
+            width: 320px; height: 320px; position: relative;
+            border: 2px solid #bbb;
+            background-image: 
+                linear-gradient(to right, transparent 49%, #ccc 49%, #ccc 51%, transparent 51%),
+                linear-gradient(to bottom, transparent 49%, #ccc 49%, #ccc 51%, transparent 51%);
+        }
+        @media (min-width: 600px) { #hanzi-target { width: 500px; height: 500px; } }
+
+        .side-ctrls { position: absolute; top: 30px; right: 30px; display: flex; flex-direction: column; gap: 15px; z-index: 200; }
+        .icon-btn { font-size: 24px; cursor: pointer; color: var(--primary); background: rgba(74, 144, 226, 0.1); padding: 12px; border-radius: 50%; width: 55px; height: 55px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--primary); font-weight: bold; }
+
+        .card-back { transform: rotateY(180deg); background: #fafafa; justify-content: center; cursor: pointer; }
+        
+        .words { 
+            display: grid; 
+            grid-template-columns: 1fr 1fr; 
+            gap: 80px 20px; 
+            width: 100%; 
+            box-sizing: border-box; 
+            padding: 0 40px;
+        }
+        .word-row { display: flex; align-items: flex-end; justify-content: center; } 
+        
+        .bullet-point { display: none; } 
+        
+        ruby { font-size: 64px; color: #333; ruby-align: center; margin-right: 10px; font-weight: 500;}
+        rt { font-size: 28px; color: #777; font-weight: normal; margin-bottom: 8px;}
+        
+        .char-highlight { color: var(--danger); font-weight: bold; }
+        .char-highlight rt { color: var(--danger); font-weight: bold; }
+        
+        .float-ctrl { position: absolute; bottom: 40px; display: flex; flex-direction: column; align-items: center; gap: 10px; z-index: 100; }
+        .btn-round { background: rgba(0,0,0,0.7); color: white; border-radius: 30px; padding: 12px 25px; min-width: 100px; border: none; cursor: pointer; font-size: 16px; }
+        .progress-text { color: #666; font-size: 16px; background: rgba(255,255,255,0.8); padding: 5px 15px; border-radius: 15px; font-weight: bold; }
+
+        .quiz-box { background: white; padding: 40px 30px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); width: 90%; max-width: 550px; }
+        .quiz-idx { color: #888; font-size: 16px; margin-bottom: 15px; font-weight: bold; }
+        .quiz-q { font-size: 54px; margin-bottom: 40px; letter-spacing: 4px; font-weight: bold; }
+        .options { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .opt-btn { padding: 20px; border: 2px solid #eee; background: #fff; border-radius: 12px; font-size: 36px; cursor: pointer; transition: 0.2s; font-weight: bold;}
+        .opt-correct { background: var(--success) !important; color: white !important; border-color: var(--success) !important; }
+        .opt-wrong { background: var(--danger) !important; color: white !important; border-color: var(--danger) !important; }
+        .score-circle { width: 150px; height: 150px; border-radius: 50%; border: 10px solid var(--primary); display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: bold; color: var(--primary); margin: 20px auto; }
+    </style>
+</head>
+<body>
+
+    <div id="page-upload" class="page active">
+        <h2>📂 选择或上传生字表</h2>
+        
+        <div style="background:white; padding:30px; border-radius:15px; border:2px dashed #ccc; width: 90%; max-width: 500px; box-sizing: border-box;">
+            <input type="file" id="csvFile" accept=".csv" style="display: none;">
+            <button class="btn" style="font-size: 18px; padding: 15px 30px; width: 100%;" onclick="document.getElementById('csvFile').click()">➕ 上传新词库 (CSV)</button>
+        </div>
+
+        <div class="bank-container" id="bank-list-container" style="display: none;">
+            <h3 style="margin-top: 0; color: #555; text-align: left; padding-left: 10px;">💾 已保存的词库：</h3>
+            <div id="bank-list"></div>
+        </div>
+    </div>
+
+    <div id="page-menu" class="page">
+        <h2 id="current-bank-title" style="font-size: 32px; color: var(--primary);">数据已就绪</h2>
+        <button class="btn" style="font-size: 20px; padding: 15px 40px;" onclick="startMode('flashcard')">🎴 闪卡模式</button>
+        <button class="btn" style="font-size: 20px; padding: 15px 40px;" onclick="startMode('quiz')">✍️ 选字填空</button>
+        <br><br>
+        <button class="btn btn-secondary" onclick="showPage('page-upload')">返回词库列表</button>
+    </div>
+
+    <div id="page-flashcard" class="page">
+        <div class="side-ctrls">
+            <button class="icon-btn" onclick="handleSpeak(event)" title="朗读">📢</button>
+            <button class="icon-btn" onclick="replayStroke(event)" title="笔顺">▶️</button>
+        </div>
+        <div class="card-container">
+            <div class="card" id="card" onclick="toggleFlip()">
+                <div class="card-face card-front">
+                    <div id="f-pinyin" class="front-pinyin-display"></div>
+                    <div id="hanzi-target"></div>
+                </div>
+                <div class="card-face card-back">
+                    <div class="words" id="b-words"></div>
+                </div>
+            </div>
+        </div>
+        <div class="float-ctrl">
+            <div class="progress-text" id="flash-progress">0 / 0</div>
+            <div style="display:flex; gap:10px;">
+                <button class="btn-round" id="flash-prev" onclick="prevCard(event)">上一个</button>
+                <button class="btn-round" onclick="showPage('page-menu', event)">返回</button>
+                <button class="btn-round" id="flash-next" onclick="nextCard(event)">下一个</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="page-quiz" class="page">
+        <div class="quiz-box">
+            <div class="quiz-idx" id="quiz-idx">0 / 0</div>
+            <div class="quiz-q" id="q-text">（ ）天</div>
+            <div class="options" id="q-options"></div>
+        </div>
+        <div style="margin-top: 30px;">
+            <button class="btn" style="font-size: 18px; padding: 12px 30px;" id="next-q-btn" onclick="nextQuizQuestion()" disabled>下一题</button>
+            <button class="btn btn-secondary" style="font-size: 18px; padding: 12px 30px;" onclick="showPage('page-menu')">结束练习</button>
+        </div>
+    </div>
+
+    <div id="page-result" class="page">
+        <h2 id="res-title" style="font-size: 32px;">练习完成</h2>
+        <div class="score-circle" id="final-score">0%</div>
+        <div id="res-stats" style="line-height: 2; margin-bottom: 20px; font-size: 22px;"></div>
+        <div id="result-btns" style="display: flex; gap: 10px;"></div>
+        <button class="btn btn-secondary" onclick="showPage('page-menu')" style="margin-top: 25px;">返回主菜单</button>
+    </div>
+
+    <script>
+        const { pinyin } = window.pinyinPro;
+        const STORAGE_KEY = 'hanzi_vocab_banks_v4_5';
+
+        let rawData = [];
+        let currentBankName = "";
+        let currentIndex = 0;
+        let writer = null;
+        let quizList = [];
+        let wrongList = []; 
+        let quizIdx = 0;
+        let correctCount = 0;
+        let hasAnswered = false;
+        const synth = window.speechSynthesis;
+
+        // 初始化加载本地词库
+        window.onload = function() {
+            renderBankList();
+        };
+
+        // --- 本地存储与词库管理逻辑 ---
+        function getLocalBanks() {
+            try {
+                return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+            } catch (e) {
+                return {};
+            }
+        }
+
+        function saveBankToLocal(name, data) {
+            const banks = getLocalBanks();
+            banks[name] = data;
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(banks));
+                renderBankList();
+            } catch (e) {
+                alert("保存失败，请检查设备是否开启了无痕/隐私浏览模式。");
+            }
+        }
+
+        function deleteBank(name, event) {
+            event.stopPropagation(); // 防止触发进入词库的点击事件
+            if (confirm(`确定要删除词库【${name}】吗？`)) {
+                const banks = getLocalBanks();
+                delete banks[name];
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(banks));
+                renderBankList();
+            }
+        }
+
+        function loadBank(name) {
+            const banks = getLocalBanks();
+            if (banks[name]) {
+                rawData = banks[name];
+                currentBankName = name;
+                document.getElementById('current-bank-title').innerText = `当前词库：${name}`;
+                showPage('page-menu');
+            }
+        }
+
+        function renderBankList() {
+            const banks = getLocalBanks();
+            const listDiv = document.getElementById('bank-list');
+            const container = document.getElementById('bank-list-container');
+            listDiv.innerHTML = '';
+
+            const keys = Object.keys(banks);
+            if (keys.length === 0) {
+                container.style.display = 'none';
+                return;
+            }
+
+            container.style.display = 'block';
+            keys.forEach(key => {
+                const data = banks[key];
+                const item = document.createElement('div');
+                item.className = 'bank-item';
+                item.onclick = () => loadBank(key);
+                
+                item.innerHTML = `
+                    <div class="bank-info">
+                        <span class="bank-name">📘 ${key}</span>
+                        <span class="bank-count">共 ${data.length} 个生字</span>
+                    </div>
+                    <button class="delete-btn" onclick="deleteBank('${key}', event)" title="删除">🗑️</button>
+                `;
+                listDiv.appendChild(item);
+            });
+        }
+
+        // --- CSV 上传解析逻辑 ---
+        document.getElementById('csvFile').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            Papa.parse(file, {
+                skipEmptyLines: true,
+                complete: function(results) {
+                    const actualData = results.data.slice(1);
+                    const parsedData = actualData.filter(row => row.length >= 2 && row[0].trim() !== "").map(row => ({
+                        char: row[0].trim(),
+                        pinyin: row[1].trim(),
+                        words: [row[2], row[3], row[4], row[5]].filter(w => w && w.trim()),
+                        similars: [row[6], row[7], row[8]].filter(s => s && s.trim())
+                    }));
+
+                    if (parsedData.length > 0) {
+                        let defaultName = file.name.replace('.csv', '');
+                        let bankName = prompt(`成功解析 ${parsedData.length} 个生字！\n请为这个词库命名（以后可直接点击复习）：`, defaultName);
+                        
+                        if (bankName !== null) { // 如果用户没点取消
+                            if (bankName.trim() === '') bankName = "未命名词库 " + new Date().toLocaleTimeString();
+                            saveBankToLocal(bankName, parsedData);
+                            loadBank(bankName);
+                        }
+                    } else {
+                        alert("解析失败，请确保CSV格式正确（包含生字、拼音等列）。");
+                    }
+                    e.target.value = ''; // 清空 input，允许重复上传同名文件
+                },
+                encoding: "UTF-8"
+            });
+        });
+
+        // --- 核心业务逻辑 ---
+        function showPage(pageId, event) {
+            if (event) event.stopPropagation();
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.getElementById(pageId).classList.add('active');
+            synth.cancel();
+            
+            // 如果返回主页，重新渲染列表确保最新
+            if(pageId === 'page-upload') renderBankList();
+        }
+
+        function startMode(mode, isReview = false) {
+            if (mode === 'flashcard') {
+                currentIndex = 0;
+                showPage('page-flashcard');
+                setTimeout(initFlashcard, 100);
+            } else if (mode === 'quiz') {
+                quizList = isReview ? [...wrongList] : [...rawData];
+                if (!isReview) wrongList = []; 
+                quizList.sort(() => Math.random() - 0.5);
+                quizIdx = 0;
+                correctCount = 0;
+                showPage('page-quiz');
+                nextQuizQuestion();
+            }
+        }
+
+        function initFlashcard() {
+            resetCardState();
+            // 每次切换新字时，先隐藏拼音
+            document.getElementById('f-pinyin').style.visibility = 'hidden';
+
+            const target = document.getElementById('hanzi-target');
+            target.innerHTML = ''; 
+            const item = rawData[currentIndex];
+            
+            writer = HanziWriter.create('hanzi-target', item.char, {
+                width: target.clientWidth,
+                height: target.clientHeight,
+                padding: 20,
+                strokeColor: '#000000',
+                outlineColor: '#f0f0f0',
+                showOutline: true,
+                strokeAnimationSpeed: 1.5,
+                delayBetweenStrokes: 150
+            });
+
+            // --- 视觉优化：用颜色区分声母和韵母 ---
+            const fullPinyin = pinyin(item.char); 
+            const initial = pinyin(item.char, { pattern: 'initial' }); // 获取声母
+            const final = pinyin(item.char, { pattern: 'final' });     // 获取韵母
+            
+            const pinyinDisplay = document.getElementById('f-pinyin');
+            
+            // 如果存在声母，蓝色显示声母，红色显示韵母
+            if (initial && initial !== fullPinyin) {
+                pinyinDisplay.innerHTML = `<span style="color: var(--primary);">${initial}</span><span style="color: var(--danger);">${final}</span>`;
+            } else {
+                // 零声母（如“阿”、“一”）直接用红色显示全拼
+                pinyinDisplay.innerHTML = `<span style="color: var(--danger);">${fullPinyin}</span>`;
+            }
+
+            const wordsDiv = document.getElementById('b-words');
+            wordsDiv.innerHTML = '';
+            
+            item.words.forEach(word => {
+                const pyArray = pinyin(word, { type: 'array' });
+                let wordHtml = `<div class="word-row"><span class="bullet-point">•</span>`;
+                
+                for (let i = 0; i < word.length; i++) {
+                    const char = word[i];
+                    const py = pyArray[i] || ''; 
+                    const isTarget = char === item.char;
+                    const highlightClass = isTarget ? 'char-highlight' : '';
+                    wordHtml += `<ruby class="${highlightClass}">${char}<rt>${py}</rt></ruby>`;
+                }
+                wordHtml += `</div>`;
+                wordsDiv.innerHTML += wordHtml;
+            });
+
+            document.getElementById('flash-progress').innerText = `${currentIndex + 1} / ${rawData.length}`;
+            document.getElementById('flash-prev').disabled = (currentIndex === 0);
+            document.getElementById('flash-next').innerText = (currentIndex === rawData.length - 1) ? "完成" : "下一个";
+        }
+
+        // 核心优化：一键朗读、显拼音并放慢语速
+        function handleSpeak(e) { 
+            e.stopPropagation(); 
+            
+            // 点击朗读时，直接让拼音浮现
+            document.getElementById('f-pinyin').style.visibility = 'visible';
+            
+            // 终止可能正在进行的上一句语音
+            synth.cancel();
+            
+            const u = new SpeechSynthesisUtterance(rawData[currentIndex].char); 
+            u.lang = 'zh-CN'; 
+            
+            // 语速 (rate) 与 音调 (pitch) 调整
+            u.rate = 0.55;  // 调慢语速，听出拼读滑音
+            u.pitch = 1.1;  // 稍微提高音调，接近童声
+            
+            synth.speak(u); 
+        }
+
+        function toggleFlip() { document.getElementById('card').classList.toggle('is-flipped'); }
+        function resetCardState() { document.getElementById('card').classList.remove('is-flipped'); }
+        function replayStroke(e) { e.stopPropagation(); if(writer) writer.animateCharacter(); }
+        
+        function nextCard(e) {
+            e.stopPropagation();
+            if (currentIndex >= rawData.length - 1) { showPage('page-menu'); return; }
+            currentIndex++;
+            initFlashcard();
+        }
+
+        function prevCard(e) {
+            e.stopPropagation();
+            if (currentIndex > 0) { currentIndex--; initFlashcard(); }
+        }
+
+        function nextQuizQuestion() {
+            if (quizIdx >= quizList.length) {
+                showQuizResults();
+                return;
+            }
+            hasAnswered = false;
+            document.getElementById('next-q-btn').disabled = true;
+            document.getElementById('quiz-idx').innerText = `${quizIdx + 1} / ${quizList.length}`;
+            
+            const item = quizList[quizIdx];
+            const word = item.words[Math.floor(Math.random() * item.words.length)] || "（ ）";
+            const question = word.replace(new RegExp(item.char, 'g'), "（ ）");
+            
+            let choices = [item.char, ...item.similars].sort(() => Math.random() - 0.5);
+            
+            document.getElementById('q-text').innerText = question;
+            const container = document.getElementById('q-options');
+            container.innerHTML = "";
+
+            choices.forEach(choice => {
+                const b = document.createElement('button');
+                b.className = 'opt-btn';
+                b.innerText = choice;
+                b.onclick = () => {
+                    if(hasAnswered) return;
+                    hasAnswered = true;
+                    document.getElementById('next-q-btn').disabled = false;
+                    
+                    if(choice === item.char) {
+                        b.classList.add('opt-correct');
+                        correctCount++;
+                    } else {
+                        b.classList.add('opt-wrong');
+                        if (!wrongList.find(i => i.char === item.char)) {
+                            wrongList.push(item);
+                        }
+                        document.querySelectorAll('.opt-btn').forEach(btn => {
+                            if(btn.innerText === item.char) btn.classList.add('opt-correct');
+                        });
+                    }
+                    document.querySelectorAll('.opt-btn').forEach(btn => btn.disabled = true);
+                };
+                container.appendChild(b);
+            });
+            quizIdx++;
+            document.getElementById('next-q-btn').innerText = (quizIdx === quizList.length) ? "查看结果" : "下一题";
+        }
+
+        function showQuizResults() {
+            const total = quizList.length;
+            const score = Math.round((correctCount / total) * 100);
+            document.getElementById('res-title').innerText = "✍️ 练习报告";
+            document.getElementById('final-score').innerText = score + "%";
+            document.getElementById('res-stats').innerHTML = `总题数：${total}<br>答对：${correctCount}<br>答错：${total - correctCount}`;
+            
+            const btnBox = document.getElementById('result-btns');
+            btnBox.innerHTML = ""; 
+
+            const retryBtn = document.createElement('button');
+            retryBtn.className = "btn";
+            retryBtn.innerText = "🔄 全量重练";
+            retryBtn.onclick = () => startMode('quiz');
+            btnBox.appendChild(retryBtn);
+
+            if (wrongList.length > 0) {
+                const reviewBtn = document.createElement('button');
+                reviewBtn.className = "btn btn-warning";
+                reviewBtn.innerText = `🎯 复习错题 (${wrongList.length})`;
+                reviewBtn.onclick = () => startMode('quiz', true);
+                btnBox.appendChild(reviewBtn);
+            }
+
+            showPage('page-result');
+        }
+    </script>
+</body>
+</html>
